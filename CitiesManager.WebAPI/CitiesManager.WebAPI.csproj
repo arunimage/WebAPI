@@ -28,4 +28,12 @@
     <ProjectReference Include="..\CitiesManager.Infrastructure\CitiesManager.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="wwwroot\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TypeScriptCompile Include="ClientApp\CitiesAngularApp\src\app\Validators\custom-validators.ts" />
+  </ItemGroup>
+
 </Project>
