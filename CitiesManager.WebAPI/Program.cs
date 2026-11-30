@@ -1,10 +1,18 @@
 using Asp.Versioning;
 using CitiesManager.Core.Identity;
+using CitiesManager.Core.ServiceContracts;
+using CitiesManager.Core.Services;
 using CitiesManager.Infrastructure.DatabaseContext;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using System.Text.Unicode;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,8 +28,15 @@ builder.Services.AddControllers(options =>
 {
   options.Filters.Add(new ProducesAttribute("application/json"));
   options.Filters.Add(new ConsumesAttribute("application/json"));
+
+  //Authorization Policy
+  var policy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+  options.Filters.Add(new AuthorizeFilter(policy));
 })
   .AddXmlSerializerFormatters();
+
+
+builder.Services.AddTransient<IJwtService, JwtService>();
 
 
 builder.Services.AddApiVersioning(config =>
@@ -51,12 +66,14 @@ builder.Services.AddSwaggerGen(options =>
   options.SwaggerDoc("v2", new Microsoft.OpenApi.OpenApiInfo() { Title = "Custom API Name", Version = "2.0" });
 });
 
+
 builder.Services.AddApiVersioning()
   .AddApiExplorer(options =>
   {
     options.GroupNameFormat = "'v'VVV";
     options.SubstituteApiVersionInUrl = true;
   });
+
 
 builder.Services.AddCors(options =>
 {
@@ -97,8 +114,35 @@ builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(options =>
 })
   .AddEntityFrameworkStores<ApplicationDbContext>()
   .AddDefaultTokenProviders()
-  .AddUserStore<UserStore<ApplicationUser,ApplicationRole,ApplicationDbContext,Guid>>()
-  .AddRoleStore<RoleStore<ApplicationRole,ApplicationDbContext,Guid>>();
+  .AddUserStore<UserStore<ApplicationUser, ApplicationRole, ApplicationDbContext, Guid>>()
+  .AddRoleStore<RoleStore<ApplicationRole, ApplicationDbContext, Guid>>();
+
+//JWT
+builder.Services.AddAuthentication(options =>
+{
+  options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+  options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+})
+  .AddJwtBearer(options =>
+  {
+    options.TokenValidationParameters = new TokenValidationParameters()
+    {
+      ValidateAudience = true,
+      ValidAudience = builder.Configuration["Jwt:Audience"],
+      ValidateIssuer = true,
+      ValidIssuer = builder.Configuration["Jwt:Issuer"],
+      ValidateLifetime = true,
+      ValidateIssuerSigningKey = true,
+      IssuerSigningKey = new SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]))
+    };
+  });
+;
+
+
+builder.Services.AddAuthentication(options =>
+{
+
+});
 
 var app = builder.Build();
 

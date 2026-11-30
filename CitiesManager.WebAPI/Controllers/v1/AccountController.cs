@@ -1,9 +1,11 @@
 ﻿using Asp.Versioning;
 using CitiesManager.Core.DTO;
 using CitiesManager.Core.Identity;
+using CitiesManager.Core.ServiceContracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace CitiesManager.WebAPI.Controllers.v1
 {
@@ -14,12 +16,14 @@ namespace CitiesManager.WebAPI.Controllers.v1
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<ApplicationRole> _roleManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
+    private readonly IJwtService _jwtService;
 
-    public AccountController(UserManager<ApplicationUser> userManager, RoleManager<ApplicationRole> roleManager, SignInManager<ApplicationUser> signInManager)
+    public AccountController(UserManager<ApplicationUser> userManager, RoleManager<ApplicationRole> roleManager, SignInManager<ApplicationUser> signInManager, IJwtService jwtService)
     {
       _userManager = userManager;
       _roleManager = roleManager;
       _signInManager = signInManager;
+      _jwtService = jwtService;
     }
 
     [HttpPost]
@@ -49,7 +53,13 @@ namespace CitiesManager.WebAPI.Controllers.v1
         //Sign in
         await _signInManager.SignInAsync(user, isPersistent: false);
 
-        return Ok(user);
+        var authenticationResponse = _jwtService.CreateJwtToken(user);
+        user.RefreshToken = authenticationResponse.RefreshToken;
+        user.RefreshTokenExpirationDateTime = authenticationResponse.RefreshTokenExpirationDateTime;
+
+        await _userManager.UpdateAsync(user);
+
+        return Ok(authenticationResponse);
       }
 
       else
@@ -81,11 +91,16 @@ namespace CitiesManager.WebAPI.Controllers.v1
         }
         else
         {
-          return Ok(new
-          {
-            personName = user.PersonName,
-            email = user.Email
-          });
+          await _signInManager.SignInAsync(user, isPersistent: false);
+
+          var authenticationResponse = _jwtService.CreateJwtToken(user);
+
+          user.RefreshToken = authenticationResponse.RefreshToken;
+          user.RefreshTokenExpirationDateTime = authenticationResponse.RefreshTokenExpirationDateTime;
+
+          await _userManager.UpdateAsync(user);
+
+          return Ok(authenticationResponse);
         }
       }
       else
@@ -113,6 +128,42 @@ namespace CitiesManager.WebAPI.Controllers.v1
       }
 
       return Ok(false);
+    }
+
+    [HttpPost("generate-new-jwt-token")]
+    public async Task<IActionResult> GenerateNewAccesstoken(TokenModel tokenModel)
+    {
+      if (tokenModel==null)
+      {
+        return BadRequest("Invalid Client Request");
+      }
+
+      string? jwtToken = tokenModel.Token;
+      string? refreshToken = tokenModel.RefreshToken;
+
+      ClaimsPrincipal? principal = _jwtService.GetPrincipalFromJwtToken(jwtToken);
+
+      if (principal==null)
+      {
+        return BadRequest("Invalid jwt access token");
+      }
+
+      string? email = principal.FindFirstValue(ClaimTypes.Email);
+
+     ApplicationUser? user= await _userManager.FindByEmailAsync(email);
+
+      if (user==null||user.RefreshToken!=tokenModel.RefreshToken||user.RefreshTokenExpirationDateTime<=DateTime.Now)
+      {
+        return BadRequest("Invalid Refresh Token");
+      }
+
+     AuthenticationResponse authenticationResponse= _jwtService.CreateJwtToken(user);
+      user.RefreshToken = authenticationResponse.RefreshToken;
+      user.RefreshTokenExpirationDateTime = authenticationResponse.RefreshTokenExpirationDateTime;
+
+      await _userManager.UpdateAsync(user);
+
+      return Ok(authenticationResponse);
     }
   }
 }
